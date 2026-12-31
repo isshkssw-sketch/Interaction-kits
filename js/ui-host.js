@@ -34,6 +34,7 @@
       'lobby-player-count', 'lobby-player-list',
       'btn-add-ai-5', 'btn-add-ai-20', 'btn-clear-ai', 'btn-open-player-tab',
       'question-count-badge', 'btn-clear-questions',
+      'input-cloud-deck-title', 'btn-save-cloud-deck', 'btn-refresh-cloud-decks', 'cloud-decks-list',
       'single-question-form', 'edit-q-index', 'input-q-text',
       'input-opt-a', 'input-opt-b', 'input-opt-c', 'input-opt-d',
       'btn-submit-q', 'btn-cancel-edit', 'question-deck-list',
@@ -140,6 +141,8 @@
             if (!data) return;
             if (data._partial && typeof data.target === 'string') {
               engine.setPlayerTarget(id, data.target, data.targetAt);
+            } else if (data._partial && (data.team === 'red' || data.team === 'blue')) {
+              engine.setPlayerTeam(id, data.team);
             } else {
               engine.upsertPlayer(id, data);
             }
@@ -161,6 +164,9 @@
     }
 
     updateRoomDisplays();
+    loadCloudDecks();
+    const curMode = els['setting-game-mode'] ? els['setting-game-mode'].value : 'classic';
+    Network.hostBroadcastState({ roomMode: 'quiz', phase: 'lobby', gameMode: curMode });
 
     if (opts.autoDemoAI) {
       engine.addAIPlayers(20);
@@ -214,10 +220,12 @@
 
     if (els['setting-game-mode']) {
       els['setting-game-mode'].addEventListener('change', () => {
-        const isBoss = els['setting-game-mode'].value === 'boss';
+        const mode = els['setting-game-mode'].value;
         if (els['boss-name-setting']) {
-          els['boss-name-setting'].classList.toggle('hidden', !isBoss);
+          els['boss-name-setting'].classList.toggle('hidden', mode !== 'boss');
         }
+        renderLobbyRoster(engine.getPlayersArray());
+        Network.hostBroadcastState({ roomMode: 'quiz', phase: 'lobby', gameMode: mode });
       });
     }
 
@@ -294,6 +302,18 @@
       span.title = p.name;
 
       chip.appendChild(cv);
+      if (els['setting-game-mode'] && els['setting-game-mode'].value === 'team') {
+        const teamBtn = document.createElement('button');
+        teamBtn.type = 'button';
+        teamBtn.className = 'chip-team-toggle';
+        teamBtn.title = '點擊切換紅／藍隊';
+        teamBtn.textContent = p.team === 'red' ? '🔴' : '🔵';
+        teamBtn.addEventListener('click', () => {
+          AudioSFX.playClick();
+          engine.setPlayerTeam(p.id, p.team === 'red' ? 'blue' : 'red');
+        });
+        chip.appendChild(teamBtn);
+      }
       chip.appendChild(span);
 
       // Host Kick button for real participants
@@ -375,7 +395,7 @@
 
     els['btn-wc-back-lobby'].addEventListener('click', () => {
       AudioSFX.playClick();
-      Network.hostBroadcastState({ roomMode: 'quiz', phase: 'lobby' });
+      Network.hostBroadcastState({ roomMode: 'quiz', phase: 'lobby', gameMode: els['setting-game-mode'] ? els['setting-game-mode'].value : 'classic' });
       appCallbacks.showView('view-host-lobby');
     });
   }
@@ -393,8 +413,47 @@
         btn.classList.add('active');
         const target = document.getElementById(btn.dataset.tab);
         if (target) target.classList.add('active');
+        if (btn.dataset.tab === 'tab-cloud') loadCloudDecks();
       });
     });
+
+    if (els['btn-save-cloud-deck']) {
+      els['btn-save-cloud-deck'].addEventListener('click', async () => {
+        AudioSFX.playClick();
+        if (deck.length === 0) {
+          Config.showToast('目前題庫為空，請先加入題目再儲存！', 'error');
+          return;
+        }
+        const title = (els['input-cloud-deck-title'].value || '').trim();
+        if (!title) {
+          Config.showToast('請先為題庫輸入一個名稱（例如：1月SQS1培訓）', 'warn');
+          els['input-cloud-deck-title'].focus();
+          return;
+        }
+        const btn = els['btn-save-cloud-deck'];
+        btn.disabled = true;
+        btn.textContent = '儲存中...';
+        try {
+          const existingList = await Network.hostListCloudDecks();
+          const sameName = existingList.find((d) => d.title === title);
+          await Network.hostSaveCloudDeck(title, deck, sameName ? sameName.id : null);
+          Config.showToast('☁️ 已儲存「' + title + '」(' + deck.length + ' 題) 到伺服器！第二部機登入即可用', 'success');
+          await loadCloudDecks();
+        } catch (err) {
+          Config.showToast('雲端儲存失敗：' + (err.message || '請確認已登入主持人帳號'), 'error');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '☁️ 儲存到伺服器';
+        }
+      });
+    }
+
+    if (els['btn-refresh-cloud-decks']) {
+      els['btn-refresh-cloud-decks'].addEventListener('click', () => {
+        AudioSFX.playClick();
+        loadCloudDecks();
+      });
+    }
 
     els['single-question-form'].addEventListener('submit', (e) => {
       e.preventDefault();
@@ -409,7 +468,7 @@
         answer: ansRadio ? ansRadio.value : 'A'
       });
       if (!item) {
-        Config.showToast('請完整填寫題目與 A/B/C/D 四個選項！', 'error');
+        Config.showToast('請填寫題目及最少 A、B 兩個選項！', 'error');
         return;
       }
 
@@ -588,6 +647,80 @@
     });
   }
 
+  async function loadCloudDecks() {
+    const listEl = els['cloud-decks-list'];
+    if (!listEl) return;
+    listEl.innerHTML = '<div class="empty-hint">載入伺服器題庫中...</div>';
+    try {
+      const decks = await Network.hostListCloudDecks();
+      listEl.innerHTML = '';
+      if (!decks || decks.length === 0) {
+        listEl.innerHTML = '<div class="empty-hint">暫時未有已儲存嘅雲端題庫。喺上方輸入名稱再按「☁️ 儲存到伺服器」即可建立！</div>';
+        return;
+      }
+      decks.forEach((d) => {
+        const card = document.createElement('div');
+        card.className = 'cloud-deck-card';
+
+        const info = document.createElement('div');
+        info.className = 'cloud-deck-info';
+
+        const t = document.createElement('div');
+        t.className = 'cloud-deck-title';
+        t.textContent = '☁️ ' + (d.title || '未命名題庫') + '（' + (d.questions ? d.questions.length : 0) + ' 題）';
+
+        const meta = document.createElement('div');
+        meta.className = 'cloud-deck-meta';
+        const dtStr = d.updatedAt ? new Date(d.updatedAt).toLocaleString('zh-HK', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+        meta.textContent = (d.updatedBy ? d.updatedBy + ' · ' : '') + (dtStr ? '更新於 ' + dtStr : '');
+
+        info.appendChild(t);
+        info.appendChild(meta);
+
+        const acts = document.createElement('div');
+        acts.className = 'cloud-deck-actions';
+
+        const loadBtn = document.createElement('button');
+        loadBtn.type = 'button';
+        loadBtn.className = 'btn btn-xs btn-teal';
+        loadBtn.textContent = '📥 載入使用';
+        loadBtn.addEventListener('click', () => {
+          AudioSFX.playClick();
+          deck = (d.questions || []).map((q) => Object.assign({}, q));
+          Questions.saveDeck(deck);
+          if (els['input-cloud-deck-title']) els['input-cloud-deck-title'].value = d.title || '';
+          renderDeckList();
+          Config.showToast('☁️ 已由伺服器載入「' + d.title + '」（' + deck.length + ' 題）！', 'success');
+          switchToDeckTab();
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn btn-xs btn-danger-outline';
+        delBtn.textContent = '🗑️';
+        delBtn.title = '刪除此雲端題庫';
+        delBtn.addEventListener('click', async () => {
+          AudioSFX.playClick();
+          try {
+            await Network.hostDeleteCloudDeck(d.id);
+            Config.showToast('已刪除雲端題庫「' + d.title + '」');
+            loadCloudDecks();
+          } catch (err) {
+            Config.showToast('刪除失敗：' + (err.message || ''), 'error');
+          }
+        });
+
+        acts.appendChild(loadBtn);
+        acts.appendChild(delBtn);
+        card.appendChild(info);
+        card.appendChild(acts);
+        listEl.appendChild(card);
+      });
+    } catch (err) {
+      listEl.innerHTML = '<div class="empty-hint">未能讀取伺服器題庫（請先登入主持人帳號並確認已套用最新 database.rules.json）。</div>';
+    }
+  }
+
   function renderPresetPacks() {
     const grid = els['preset-packs-grid'];
     grid.innerHTML = '';
@@ -643,8 +776,8 @@
     els['stage-result-banner'].classList.add('hidden');
     els['stage-options-strip'].classList.remove('hidden');
 
-    const readSec = parseInt(els['setting-read-sec'].value, 10) || 30;
-    const runSec = parseInt(els['setting-run-sec'].value, 10) || 10;
+    const readSec = parseInt(els['setting-read-sec'].value, 10) || 10;
+    const runSec = parseInt(els['setting-run-sec'].value, 10) || 20;
     const manualNext = !els['setting-next-mode'] || els['setting-next-mode'].value !== 'auto';
     const gameMode = els['setting-game-mode'] ? els['setting-game-mode'].value : 'classic';
     const bossName = els['input-boss-name'] ? els['input-boss-name'].value.trim() : 'SQS 1 迷思大魔王';
@@ -672,7 +805,7 @@
       AudioSFX.playClick();
       engine.stop();
       els['host-mini-pad'].classList.add('hidden');
-      Network.hostBroadcastState({ roomMode: 'quiz', phase: 'lobby' });
+      Network.hostBroadcastState({ roomMode: 'quiz', phase: 'lobby', gameMode: els['setting-game-mode'] ? els['setting-game-mode'].value : 'classic' });
       appCallbacks.showView('view-host-lobby');
     });
 
@@ -752,7 +885,7 @@
     els['btn-podium-lobby'].addEventListener('click', () => {
       AudioSFX.playClick();
       engine.stop();
-      Network.hostBroadcastState({ roomMode: 'quiz', phase: 'lobby' });
+      Network.hostBroadcastState({ roomMode: 'quiz', phase: 'lobby', gameMode: els['setting-game-mode'] ? els['setting-game-mode'].value : 'classic' });
       appCallbacks.showView('view-host-lobby');
     });
   }
@@ -825,6 +958,14 @@
       els['stage-q-progress'].textContent = '🎉 活動完成';
     }
 
+    // Toggle 2-option strip for Poll mode
+    const isPoll = st.gameMode === 'poll';
+    els['stage-options-strip'].classList.toggle('poll-2-col', isPoll);
+    document.querySelectorAll('.stage-opt-card').forEach((card) => {
+      const z = card.dataset.zone;
+      card.classList.toggle('hidden', isPoll && (z === 'C' || z === 'D'));
+    });
+
     // Update Question & Options
     if (st.question) {
       els['stage-question-text'].textContent = st.question.q;
@@ -855,7 +996,7 @@
     if (st.phase === 'reading') {
       banner.classList.add('phase-reading');
       banner.textContent = st.gameMode === 'boss'
-        ? '🐉 睇題時間（防出貓：每人手機選項獨立隨機洗牌！）'
+        ? '🐉 睇題時間（準備聯手攻擊中央大魔王！）'
         : '📖 階段一：純閱讀時間（地板鎖定，先睇清楚題目！）';
       els['stage-timer-value'].textContent = String(st.timer);
       els['stage-result-banner'].classList.add('hidden');
@@ -906,11 +1047,12 @@
         const s = st.roundSummary;
         if (s.isPoll) {
           els['stage-result-title'].textContent = '🗳️ 全場投票站隊分佈';
-          const parts = Config.ZONES.map((z) => {
-            const pct = Math.round(((s.counts[z] || 0) / Math.max(1, s.total)) * 100);
-            return z + '：' + (s.counts[z] || 0) + '人(' + pct + '%)';
-          });
-          els['stage-result-sub'].textContent = parts.join(' ｜ ');
+          const total = Math.max(1, s.total || ((s.counts.A || 0) + (s.counts.B || 0)));
+          const pctA = Math.round(((s.counts.A || 0) / total) * 100);
+          const pctB = 100 - pctA;
+          els['stage-result-sub'].textContent =
+            'A（' + (s.optionA || 'A') + '）：' + (s.counts.A || 0) + '人 (' + pctA + '%) ｜ ' +
+            'B（' + (s.optionB || 'B') + '）：' + (s.counts.B || 0) + '人 (' + pctB + '%)';
         } else if (s.isBoss) {
           els['stage-result-title'].textContent =
             '✅ 正確答案：' + s.correctAnswer + '（' + s.correctOptionText + '）';

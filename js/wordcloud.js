@@ -126,15 +126,23 @@
       if (agg.length > 0) {
         const maxCount = agg[0].count;
         const minCount = agg[agg.length - 1].count;
-        const maxFont = Math.min(92, Math.max(46, width * 0.088));
-        const minFont = Math.min(24, Math.max(18, width * 0.024));
+        const maxFont = Math.min(138, Math.max(76, width * 0.135));
+        const minFont = Math.min(24, Math.max(18, width * 0.022));
 
         ctx.save();
         ctx.scale(dpr, dpr);
 
         agg.slice(0, 80).forEach((item, idx) => {
-          const ratio = maxCount === minCount ? (idx === 0 ? 1 : 0.4) : (item.count - minCount) / (maxCount - minCount);
-          const fontSize = Math.round(minFont + Math.pow(ratio, 0.72) * (maxFont - minFont));
+          let fontSize;
+          if (maxCount <= 1) {
+            fontSize = Math.round(minFont + (idx < 3 ? 10 : 0));
+          } else if (item.count <= 1) {
+            fontSize = Math.round(minFont);
+          } else {
+            const ratio = maxCount === minCount ? 1 : (item.count - minCount) / (maxCount - minCount);
+            const boost = Math.min(22, (item.count - 1) * 9);
+            fontSize = Math.round(Math.min(maxFont, minFont + boost + Math.pow(ratio, 0.62) * (maxFont - minFont - boost)));
+          }
           ctx.font = '900 ' + fontSize + 'px "Noto Sans TC", "Fredoka", sans-serif';
           const label = item.count > 1 ? item.text : item.text;
           const tw = ctx.measureText(label).width;
@@ -149,7 +157,7 @@
           const cy = height * 0.52;
           const startAngle = (h % 360) * (Math.PI / 180);
 
-          for (let step = 0; step < 420; step++) {
+          for (let step = 0; step < 680; step++) {
             const angle = startAngle + step * 0.34;
             const radius = step * 1.85;
             const px = cx + Math.cos(angle) * radius * 1.38;
@@ -247,11 +255,11 @@
         ctx.fillStyle = isHover ? '#DC2626' : w.color;
         ctx.fillText(w.text, 0, 0);
 
-        if (w.count > 1 || isHover) {
-          const badge = isHover ? '✕ 刪除' : '×' + w.count;
+        if (isHover) {
+          const badge = '✕ 刪除';
           ctx.font = '800 12px "Fredoka", "Noto Sans TC", sans-serif';
           const bw = ctx.measureText(badge).width + 10;
-          ctx.fillStyle = isHover ? '#EF4444' : '#182235';
+          ctx.fillStyle = '#EF4444';
           ctx.beginPath();
           ctx.roundRect(w.w * 0.5 - bw * 0.4, -w.h * 0.5 - 4, bw, 18, 9);
           ctx.fill();

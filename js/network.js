@@ -307,6 +307,7 @@
     const payload = {
       name: playerProfile.name,
       avatar: playerProfile.avatar,
+      team: playerProfile.team || 'auto',
       target: '',
       targetAt: 0,
       joinedAt: Date.now()
@@ -417,6 +418,93 @@
     return false;
   }
 
+  function playerSendTeam(team) {
+    if (activeRole !== 'player' || !activeRoomId || !activePlayerId) return;
+    if (team !== 'red' && team !== 'blue') return;
+    if (activeMode === 'firebase' && fbDb) {
+      fbDb
+        .ref('rooms/' + activeRoomId + '/players/' + activePlayerId)
+        .update({ team })
+        .catch(() => {});
+    } else if (bcChannel) {
+      bcChannel.postMessage({
+        type: 'player_team',
+        playerId: activePlayerId,
+        team
+      });
+    }
+  }
+
+  // =========================================================================
+  // Shared Cloud Question Decks (Firebase Server: /decks)
+  // =========================================================================
+  const LOCAL_CLOUD_DECKS_KEY = 'fb_local_cloud_decks_v1';
+
+  async function hostListCloudDecks() {
+    if (activeMode === 'firebase' && fbDb && currentHostUser) {
+      const snap = await fbDb.ref('decks').once('value');
+      const val = snap.val() || {};
+      return Object.keys(val)
+        .map((id) => Object.assign({ id }, val[id]))
+        .filter((d) => d && Array.isArray(d.questions))
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    }
+    try {
+      const raw = localStorage.getItem(LOCAL_CLOUD_DECKS_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  async function hostSaveCloudDeck(title, questions, existingId) {
+    const cleanTitle = String(title || '').trim().slice(0, 40) || ('未命名題庫 ' + new Date().toLocaleDateString('zh-HK'));
+    const cleanQuestions = (questions || []).map((q) => ({
+      q: String(q.q || ''),
+      A: String(q.A || ''),
+      B: String(q.B || ''),
+      C: String(q.C || ''),
+      D: String(q.D || ''),
+      answer: String(q.answer || 'A'),
+      explain: String(q.explain || '')
+    }));
+    const deckId = existingId || ('deck_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5));
+    const record = {
+      title: cleanTitle,
+      questions: cleanQuestions,
+      updatedAt: Date.now(),
+      updatedBy: currentHostUser && currentHostUser.email ? currentHostUser.email : '本機'
+    };
+
+    if (activeMode === 'firebase' && fbDb && currentHostUser) {
+      await fbDb.ref('decks/' + deckId).set(record);
+      return Object.assign({ id: deckId }, record);
+    }
+
+    const list = await hostListCloudDecks();
+    const filtered = list.filter((d) => d.id !== deckId);
+    const saved = Object.assign({ id: deckId }, record);
+    filtered.unshift(saved);
+    try {
+      localStorage.setItem(LOCAL_CLOUD_DECKS_KEY, JSON.stringify(filtered));
+    } catch (_) {}
+    return saved;
+  }
+
+  async function hostDeleteCloudDeck(deckId) {
+    if (!deckId) return;
+    if (activeMode === 'firebase' && fbDb && currentHostUser) {
+      await fbDb.ref('decks/' + deckId).remove();
+      return;
+    }
+    const list = await hostListCloudDecks();
+    const filtered = list.filter((d) => d.id !== deckId);
+    try {
+      localStorage.setItem(LOCAL_CLOUD_DECKS_KEY, JSON.stringify(filtered));
+    } catch (_) {}
+  }
+
   function getActivePlayerId() {
     return activePlayerId;
   }
@@ -441,7 +529,11 @@
     hostClearWords,
     playerJoinRoom,
     playerSendTarget,
+    playerSendTeam,
     playerSendWord,
+    hostListCloudDecks,
+    hostSaveCloudDeck,
+    hostDeleteCloudDeck,
     getActivePlayerId,
     getActiveRoomId,
     disconnect

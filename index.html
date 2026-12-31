@@ -127,9 +127,9 @@
               <span>🎮 玩法模式</span>
               <select id="setting-game-mode">
                 <option value="classic" selected>🏃 地板大作戰（經典塌地板・4.2x巨無霸）</option>
-                <option value="poll">🗳️ 無對錯投票站隊（地板唔塌・即時分佈）</option>
-                <option value="team">⚔️ 分組大對決（紅隊 🔴 vs 藍隊 🔵）</option>
-                <option value="boss">🐉 合作打 Boss（輕鬆唔滅團・防出貓洗牌）</option>
+                <option value="poll">🗳️ 2 選 1 投票站隊（A / B 兩大陣營・唔塌地板）</option>
+                <option value="team">⚔️ 分組大對決（自由揀紅隊 🔴 / 藍隊 🔵）</option>
+                <option value="boss">🐉 合作打 Boss（中央巨龍・唔滅團・MVP 輸出榜）</option>
               </select>
             </label>
             <label id="boss-name-setting" class="setting-pill setting-pill-wide hidden">
@@ -143,22 +143,19 @@
               <span>📖 睇題時間</span>
               <select id="setting-read-sec">
                 <option value="5">5 秒</option>
-                <option value="10">10 秒</option>
-                <option value="15">15 秒</option>
+                <option value="10" selected>10 秒（推薦）</option>
                 <option value="20">20 秒</option>
-                <option value="30" selected>30 秒（培訓標準）</option>
-                <option value="45">45 秒</option>
-                <option value="60">60 秒</option>
+                <option value="30">30 秒</option>
               </select>
             </label>
             <label class="setting-pill">
               <span>🏃 衝刺倒數</span>
               <select id="setting-run-sec">
                 <option value="5">5 秒</option>
-                <option value="7">7 秒</option>
-                <option value="10" selected>10 秒（標準）</option>
+                <option value="10">10 秒</option>
                 <option value="15">15 秒</option>
-                <option value="20">20 秒</option>
+                <option value="20" selected>20 秒（推薦）</option>
+                <option value="30">30 秒</option>
               </select>
             </label>
             <label class="setting-pill">
@@ -198,10 +195,16 @@
             <button id="btn-clear-questions" class="btn btn-xs btn-danger-outline" type="button">清空題庫</button>
           </div>
 
+          <div class="cloud-save-strip">
+            <input id="input-cloud-deck-title" type="text" maxlength="40" class="toy-input toy-input-sm" placeholder="為此題庫命名（例如：1月SQS1培訓）..." />
+            <button id="btn-save-cloud-deck" class="btn btn-xs btn-teal" type="button">☁️ 儲存到伺服器</button>
+          </div>
+
           <div class="tabs-bar" role="tablist">
-            <button class="tab-btn active" data-tab="tab-deck" role="tab" type="button">📋 題目清單 & 逐題新增</button>
-            <button class="tab-btn" data-tab="tab-bulk" role="tab" type="button">⚡ 批量貼上匯入</button>
-            <button class="tab-btn" data-tab="tab-presets" role="tab" type="button">🎁 內建趣味題庫</button>
+            <button class="tab-btn active" data-tab="tab-deck" role="tab" type="button">📋 題目清單</button>
+            <button class="tab-btn" data-tab="tab-cloud" role="tab" type="button">☁️ 雲端題庫</button>
+            <button class="tab-btn" data-tab="tab-bulk" role="tab" type="button">⚡ 批量貼上</button>
+            <button class="tab-btn" data-tab="tab-presets" role="tab" type="button">🎁 內建題庫</button>
           </div>
 
           <!-- Tab 1: Deck & Single Form -->
@@ -222,11 +225,11 @@
                 </label>
                 <label class="opt-input-wrap opt-c">
                   <span class="opt-tag">C</span>
-                  <input id="input-opt-c" type="text" class="toy-input" placeholder="選項 C" required />
+                  <input id="input-opt-c" type="text" class="toy-input" placeholder="選項 C（2選1投票可留空）" />
                 </label>
                 <label class="opt-input-wrap opt-d">
                   <span class="opt-tag">D</span>
-                  <input id="input-opt-d" type="text" class="toy-input" placeholder="選項 D" required />
+                  <input id="input-opt-d" type="text" class="toy-input" placeholder="選項 D（2選1投票可留空）" />
                 </label>
               </div>
               <div class="form-footer-row">
@@ -245,6 +248,17 @@
             </form>
 
             <div id="question-deck-list" class="question-deck-list"></div>
+          </div>
+
+          <!-- Tab Cloud: Shared Server Question Decks -->
+          <div id="tab-cloud" class="tab-panel">
+            <div class="bulk-toolbar">
+              <p class="bulk-help">喺辦公室電腦提前整好題目並按上方「☁️ 儲存到伺服器」，去到講座／活動現場另一部電腦登入即可一鍵載入！</p>
+              <button id="btn-refresh-cloud-decks" class="btn btn-xs btn-white" type="button">🔄 重新整理</button>
+            </div>
+            <div id="cloud-decks-list" class="cloud-decks-list">
+              <div class="empty-hint">載入雲端題庫中...</div>
+            </div>
           </div>
 
           <!-- Tab 2: Bulk Paste Import -->
@@ -293,7 +307,7 @@
 
       <div class="stage-controls-right">
         <div class="timer-orb" id="stage-timer-orb">
-          <span id="stage-timer-value">30</span>
+          <span id="stage-timer-value">10</span>
         </div>
         <div class="stage-icon-btns">
           <button id="btn-stage-skip-read" class="btn btn-xs btn-gold hidden" type="button" title="所有人睇完題可提早開跑">⏭️ 立即開跑</button>
@@ -509,6 +523,15 @@
             </label>
           </div>
 
+          <div class="join-team-picker">
+            <span class="join-team-label">分組隊伍（分組對決用）：</span>
+            <div class="join-team-btns">
+              <button type="button" class="team-pick-btn active" data-team="auto">🎲 隨機</button>
+              <button type="button" class="team-pick-btn team-pick-red" data-team="red">🔴 紅隊</button>
+              <button type="button" class="team-pick-btn team-pick-blue" data-team="blue">🔵 藍隊</button>
+            </div>
+          </div>
+
           <div class="avatar-studio">
             <div class="avatar-preview-stage">
               <canvas id="player-avatar-preview" width="180" height="180"></canvas>
@@ -570,6 +593,12 @@
     <div id="ctrl-status-banner" class="ctrl-status-banner state-waiting">
       <div id="ctrl-status-title" class="ctrl-status-title">⏳ 等待主持人開始...</div>
       <div id="ctrl-status-sub" class="ctrl-status-sub">望住大螢幕睇下你隻公仔喺邊！</div>
+    </div>
+
+    <div id="ctrl-team-switch-bar" class="ctrl-team-switch-bar hidden">
+      <span>自由切換隊伍：</span>
+      <button type="button" id="btn-ctrl-join-red" class="btn btn-xs btn-team-red">🔴 加入紅隊</button>
+      <button type="button" id="btn-ctrl-join-blue" class="btn btn-xs btn-team-blue">🔵 加入藍隊</button>
     </div>
 
     <!-- Mobile Word Cloud Input Panel (Shown when Host switches to Word Cloud mode) -->

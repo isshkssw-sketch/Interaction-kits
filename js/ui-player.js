@@ -22,9 +22,9 @@
   let currentZone = '';
   let currentRoomPin = '';
   let currentPlayerName = '';
+  let selectedTeam = 'auto';
+  let currentGameMode = 'classic';
   let lastPhase = 'lobby';
-  let shuffledOrder = ['A', 'B', 'C', 'D'];
-  let lastShuffledQ = -1;
   let appCallbacksRef = null;
 
   const els = {};
@@ -36,6 +36,7 @@
       'picker-colors', 'picker-hats', 'picker-faces', 'btn-join-room-submit',
       // Controller
       'ctrl-avatar-mini', 'ctrl-player-name', 'ctrl-team-badge', 'ctrl-crown-badge', 'ctrl-room-pin',
+      'ctrl-team-switch-bar', 'btn-ctrl-join-red', 'btn-ctrl-join-blue',
       'ctrl-size-badge', 'ctrl-score-label', 'ctrl-score-val', 'ctrl-status-banner', 'ctrl-status-title',
       'ctrl-status-sub', 'ctrl-wordcloud-panel', 'ctrl-wc-prompt', 'ctrl-wc-form', 'ctrl-wc-input', 'ctrl-wc-sent-list',
       'ctrl-question-card', 'ctrl-shuffle-badge', 'ctrl-question-text', 'ctrl-explain-box',
@@ -77,6 +78,31 @@
       });
     });
 
+    // Free Team Picker on Join screen
+    document.querySelectorAll('.team-pick-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        AudioSFX.playClick();
+        selectedTeam = btn.dataset.team || 'auto';
+        document.querySelectorAll('.team-pick-btn').forEach((b) => {
+          b.classList.toggle('active', b.dataset.team === selectedTeam);
+        });
+      });
+    });
+
+    // Free Team Switcher in Lobby controller
+    const switchTeam = (team) => {
+      AudioSFX.playClick();
+      selectedTeam = team;
+      Network.playerSendTeam(team);
+      if (els['ctrl-team-badge']) {
+        els['ctrl-team-badge'].textContent = team === 'red' ? '🔴 紅隊' : '🔵 藍隊';
+        els['ctrl-team-badge'].className = 'team-badge-mini team-badge-' + team;
+      }
+      Config.showToast('已切換至 ' + (team === 'red' ? '🔴 紅隊' : '🔵 藍隊') + '！', 'success');
+    };
+    if (els['btn-ctrl-join-red']) els['btn-ctrl-join-red'].addEventListener('click', () => switchTeam('red'));
+    if (els['btn-ctrl-join-blue']) els['btn-ctrl-join-blue'].addEventListener('click', () => switchTeam('blue'));
+
     els['btn-player-back-home'].addEventListener('click', () => {
       AudioSFX.playClick();
       appCallbacks.showView('view-home');
@@ -117,7 +143,7 @@
       try {
         await Network.playerJoinRoom(
           pin,
-          { name, avatar: avatarCode },
+          { name, avatar: avatarCode, team: selectedTeam },
           {
             onStateUpdate: handleHostState,
             onKicked: () => {
@@ -132,8 +158,6 @@
         currentPlayerName = name;
         currentZone = '';
         lastPhase = 'lobby';
-        lastShuffledQ = -1;
-        shuffledOrder = ['A', 'B', 'C', 'D'];
 
         els['ctrl-player-name'].textContent = name;
         els['ctrl-room-pin'].textContent = pin;
@@ -199,7 +223,8 @@
       if (els['ctrl-pad-grid'].classList.contains('pad-locked')) return;
       if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
       const k = e.key.toUpperCase();
-      if (Config.ZONES.includes(k)) {
+      const allowed = currentGameMode === 'poll' ? ['A', 'B'] : Config.ZONES;
+      if (allowed.includes(k)) {
         selectZone(k);
       }
     });
@@ -401,15 +426,11 @@
     const avatarCode = Avatar.encode(selectedColor, selectedHat, selectedFace);
     Avatar.renderThumbnail(els['ctrl-avatar-mini'], avatarCode, amLeader);
 
-    // Boss Mode Anti-Cheat: Shuffle A/B/C/D options independently per phone once per question!
-    if (mode === 'boss' && st.phase !== 'lobby' && st.phase !== 'podium') {
-      if (st.qIndex !== lastShuffledQ) {
-        shuffledOrder = shuffleArray(Config.ZONES);
-        lastShuffledQ = st.qIndex;
-      }
-    } else {
-      shuffledOrder = ['A', 'B', 'C', 'D'];
-      lastShuffledQ = -1;
+    currentGameMode = mode;
+
+    // Show free team switcher bar in Lobby when Team mode is active
+    if (els['ctrl-team-switch-bar']) {
+      els['ctrl-team-switch-bar'].classList.toggle('hidden', !(st.phase === 'lobby' && mode === 'team'));
     }
 
     const banner = els['ctrl-status-banner'];
@@ -421,28 +442,31 @@
       els['ctrl-question-card'].classList.toggle('hidden', !showQuestion);
     }
     if (els['ctrl-shuffle-badge']) {
-      els['ctrl-shuffle-badge'].classList.toggle('hidden', !(showQuestion && mode === 'boss'));
+      els['ctrl-shuffle-badge'].classList.add('hidden');
     }
+
+    // 2-choice Poll Mode: hide C & D buttons and expand A & B
+    const isPoll = mode === 'poll';
+    pad.classList.toggle('poll-2-col', isPoll);
 
     const slotTextIds = ['ctrl-opt-text-a', 'ctrl-opt-text-b', 'ctrl-opt-text-c', 'ctrl-opt-text-d'];
     const defaultHints = ['藍色地板', '綠色地板', '黃色地板', '紅色地板'];
     const ctrlBtns = document.querySelectorAll('.ctrl-btn');
 
     ctrlBtns.forEach((btn, idx) => {
-      const trueZone = shuffledOrder[idx] || Config.ZONES[idx];
-      btn.dataset.zone = trueZone;
+      const z = Config.ZONES[idx];
+      btn.dataset.zone = z;
+      btn.classList.toggle('hidden', isPoll && (z === 'C' || z === 'D'));
       const letterEl = btn.querySelector('.ctrl-btn-letter');
-      if (letterEl) {
-        letterEl.textContent = mode === 'boss' ? SLOT_CIRCLES[idx] : Config.ZONES[idx];
-      }
+      if (letterEl) letterEl.textContent = z;
       const txtEl = els[slotTextIds[idx]];
       if (txtEl) {
-        txtEl.textContent = (showQuestion && st.question && st.question[trueZone])
-          ? st.question[trueZone]
+        txtEl.textContent = (showQuestion && st.question && st.question[z])
+          ? st.question[z]
           : defaultHints[idx];
       }
       btn.classList.remove('is-correct-reveal', 'is-wrong-reveal');
-      if (st.phase === 'collapse' && st.correctAnswer && mode !== 'poll') {
+      if (st.phase === 'collapse' && st.correctAnswer && !isPoll) {
         if (btn.dataset.zone === st.correctAnswer) btn.classList.add('is-correct-reveal');
         else btn.classList.add('is-wrong-reveal');
       }
@@ -485,7 +509,7 @@
         ? '⚔️ 快出招打 Boss！剩餘 ' + st.timer + ' 秒！'
         : '🏃 快踩地板！剩餘 ' + st.timer + ' 秒！';
       els['ctrl-status-sub'].textContent = mode === 'boss'
-        ? '愈快答啱傷害愈高！唔好淨係聽人嗌 A/B/C/D！'
+        ? '愈快答啱對中央大魔王傷害愈高！一齊打爆佢！'
         : '倒數結束前可無限次反悔轉區！';
     } else if (st.phase === 'warning') {
       pad.classList.add('pad-locked');

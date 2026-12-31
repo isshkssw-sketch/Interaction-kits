@@ -38,8 +38,8 @@
     const players = new Map(); // id -> entity
     let deck = [];
     let qIndex = 0;
-    let readSec = 30;
-    let runSec = 10;
+    let readSec = 10;
+    let runSec = 20;
     let manualNext = true;
     let gameMode = 'classic'; // 'classic' | 'poll' | 'team' | 'boss'
     let bossName = 'SQS 1 迷思大魔王';
@@ -93,12 +93,19 @@
       const tileH = (stageH - gap) / 2;
       const depth = Math.max(18, Math.min(30, stageH * 0.055));
 
-      const tiles = {
-        A: { x: originX, y: originY, w: tileW, h: tileH },
-        B: { x: originX + tileW + gap, y: originY, w: tileW, h: tileH },
-        C: { x: originX, y: originY + tileH + gap, w: tileW, h: tileH },
-        D: { x: originX + tileW + gap, y: originY + tileH + gap, w: tileW, h: tileH }
-      };
+      const tiles = gameMode === 'poll'
+        ? {
+            A: { x: originX, y: originY, w: tileW, h: stageH },
+            B: { x: originX + tileW + gap, y: originY, w: tileW, h: stageH },
+            C: { x: originX, y: originY, w: tileW, h: stageH },
+            D: { x: originX + tileW + gap, y: originY, w: tileW, h: stageH }
+          }
+        : {
+            A: { x: originX, y: originY, w: tileW, h: tileH },
+            B: { x: originX + tileW + gap, y: originY, w: tileW, h: tileH },
+            C: { x: originX, y: originY + tileH + gap, w: tileW, h: tileH },
+            D: { x: originX + tileW + gap, y: originY + tileH + gap, w: tileW, h: tileH }
+          };
 
       const cx = originX + stageW / 2;
       const cy = originY + stageH / 2;
@@ -181,8 +188,12 @@
       if (existing) {
         if (info.name) existing.name = String(info.name).slice(0, 12);
         if (info.avatar) existing.avatar = info.avatar;
+        if (info.team === 'red' || info.team === 'blue') {
+          existing.team = info.team;
+          notifyRoster();
+        }
         if (typeof info.target === 'string') {
-          setPlayerTarget(id, info.target);
+          setPlayerTarget(id, info.target, info.targetAt);
         }
         return existing;
       }
@@ -220,7 +231,7 @@
         dizzyTimer: 0,
         screamBubble: '',
         lastCorrect: null,
-        team: players.size % 2 === 0 ? 'red' : 'blue',
+        team: (info.team === 'red' || info.team === 'blue') ? info.team : (players.size % 2 === 0 ? 'red' : 'blue'),
         answerElapsedSec: 99
       };
       players.set(id, entity);
@@ -233,6 +244,13 @@
         updateLeaders();
         notifyRoster();
       }
+    }
+
+    function setPlayerTeam(id, team) {
+      const p = players.get(id);
+      if (!p || (team !== 'red' && team !== 'blue')) return;
+      p.team = team;
+      notifyRoster();
     }
 
     function addAIPlayers(count) {
@@ -268,7 +286,8 @@
       if (!p) return;
       if (phase !== 'running') return;
       const z = String(zone || '').toUpperCase();
-      if (!Config.ZONES.includes(z)) return;
+      const allowedZones = gameMode === 'poll' ? ['A', 'B'] : Config.ZONES;
+      if (!allowedZones.includes(z)) return;
       if (p.targetZone !== z) {
         p.targetZone = z;
         p.answerElapsedSec = Math.max(0, phaseElapsed);
@@ -380,7 +399,8 @@
       ) {
         return 'CENTER';
       }
-      for (const z of Config.ZONES) {
+      const checkZones = gameMode === 'poll' ? ['A', 'B'] : Config.ZONES;
+      for (const z of checkZones) {
         const t = layout.tiles[z];
         if (p.x >= t.x && p.x <= t.x + t.w && p.y >= t.y && p.y <= t.y + t.h) {
           return z;
@@ -401,8 +421,8 @@
     function startGame(questionDeck, options) {
       deck = questionDeck.slice();
       qIndex = 0;
-      readSec = (options && options.readSec) || 30;
-      runSec = (options && options.runSec) || 10;
+      readSec = (options && options.readSec) || 10;
+      runSec = (options && options.runSec) || 20;
       manualNext = options && typeof options.manualNext === 'boolean' ? options.manualNext : true;
       gameMode = (options && options.gameMode) || 'classic';
       bossName = (options && options.bossName && options.bossName.trim()) || 'SQS 1 迷思大魔王';
@@ -419,7 +439,7 @@
         p.targetScale = 1.0;
         p.isLeader = false;
         p.lastCorrect = null;
-        p.team = idx % 2 === 0 ? 'red' : 'blue';
+        if (p.team !== 'red' && p.team !== 'blue') p.team = idx % 2 === 0 ? 'red' : 'blue';
         p.answerElapsedSec = 99;
         idx++;
       }
@@ -532,7 +552,7 @@
 
       if (gameMode === 'poll') {
         const counts = getZoneCounts();
-        const totalVoted = Math.max(1, counts.A + counts.B + counts.C + counts.D);
+        const totalVoted = Math.max(1, counts.A + counts.B);
         for (const p of players.values()) {
           p.state = 'cheer';
           p.lastCorrect = true;
@@ -543,7 +563,10 @@
         lastRoundSummary = {
           isPoll: true,
           counts,
+          total: totalVoted,
           totalVoted,
+          optionA: currentQuestion.A || '選項 A',
+          optionB: currentQuestion.B || '選項 B',
           explain: currentQuestion.explain || ''
         };
         emitState();
@@ -555,8 +578,8 @@
         const winners = [];
         const losers = [];
         let roundDamage = 0;
-        const bossX = width * 0.5;
-        const bossY = Math.max(76, height * 0.16);
+        const bossX = layout ? layout.cx : width * 0.5;
+        const bossY = layout ? layout.cy : height * 0.48;
 
         for (const p of players.values()) {
           const z = getEntityCurrentZone(p);
@@ -818,7 +841,9 @@
         p.aiDecisionTimer -= dt;
         if (p.aiDecisionTimer <= 0) {
           let chosen;
-          if (p.aiStyle === 'follower' && giantZone && Math.random() < 0.72) {
+          if (gameMode === 'poll') {
+            chosen = Math.random() < 0.5 ? 'A' : 'B';
+          } else if (p.aiStyle === 'follower' && giantZone && Math.random() < 0.72) {
             chosen = giantZone;
           } else if (Math.random() < p.aiSkill) {
             chosen = correct;
@@ -1207,50 +1232,64 @@
 
 
     function renderBossOverlay() {
-      const bx = width * 0.5;
-      const by = Math.max(70, height * 0.145);
+      const bx = layout ? layout.cx : width * 0.5;
+      const by = layout ? layout.cy : height * 0.48;
       const t = performance.now() * 0.003;
-      const bob = Math.sin(t) * 6;
-      const shakeX = boss.hitFlash > 0 ? (Math.random() - 0.5) * 18 * boss.hitFlash : 0;
+      const bob = Math.sin(t) * 8;
+      const shakeX = boss.hitFlash > 0 ? (Math.random() - 0.5) * 24 * boss.hitFlash : 0;
 
       for (const bm of bossBeams) {
         const px = bm.sx + (bm.tx - bm.sx) * bm.progress;
         const py = bm.sy + (bm.ty - bm.sy) * bm.progress;
         ctx.save();
         ctx.strokeStyle = bm.color;
-        ctx.lineWidth = 6;
+        ctx.lineWidth = 7;
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(bm.sx + (bm.tx - bm.sx) * Math.max(0, bm.progress - 0.25), bm.sy + (bm.ty - bm.sy) * Math.max(0, bm.progress - 0.25));
+        ctx.moveTo(bm.sx + (bm.tx - bm.sx) * Math.max(0, bm.progress - 0.28), bm.sy + (bm.ty - bm.sy) * Math.max(0, bm.progress - 0.28));
         ctx.lineTo(px, py);
         ctx.stroke();
         ctx.fillStyle = '#FFFFFF';
         ctx.beginPath();
-        ctx.arc(px, py, 7, 0, Math.PI * 2);
+        ctx.arc(px, py, 8, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
 
-      const barW = Math.min(360, width * 0.42);
+      const bSize = Math.min(265, Math.max(180, height * 0.44));
+      const barW = Math.min(390, Math.max(240, width * 0.36));
       ctx.save();
       ctx.translate(bx + shakeX, by + bob);
 
+      // Dramatic dark radial boss aura & ground shadow
+      const aura = ctx.createRadialGradient(0, 0, bSize * 0.1, 0, 0, bSize * 0.62);
+      aura.addColorStop(0, boss.hitFlash > 0.1 ? 'rgba(239, 68, 68, 0.55)' : 'rgba(124, 58, 237, 0.36)');
+      aura.addColorStop(1, 'rgba(15, 23, 42, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, bSize * 0.62, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.32)';
+      ctx.beginPath();
+      ctx.ellipse(0, bSize * 0.36, bSize * 0.36, bSize * 0.11, 0, 0, Math.PI * 2);
+      ctx.fill();
+
       const img = Avatar.getSpriteImage ? Avatar.getSpriteImage(4) : null;
-      const bSize = Math.min(126, Math.max(88, height * 0.21));
       if (img && img.complete && img.naturalWidth > 0) {
         if (boss.defeated) ctx.globalAlpha = 0.42;
-        ctx.drawImage(img, -bSize * 0.5, -bSize * 0.56, bSize, bSize);
+        ctx.drawImage(img, -bSize * 0.5, -bSize * 0.54, bSize, bSize);
         if (boss.hitFlash > 0.1) {
           ctx.fillStyle = 'rgba(239, 68, 68, ' + (boss.hitFlash * 0.55) + ')';
           ctx.beginPath();
-          ctx.arc(0, 0, bSize * 0.42, 0, Math.PI * 2);
+          ctx.arc(0, 0, bSize * 0.44, 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.globalAlpha = 1;
       }
 
-      const hpY = bSize * 0.36;
-      const hpH = 22;
+      const hpY = bSize * 0.43;
+      const hpH = 26;
       ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
       ctx.strokeStyle = '#FFFFFF';
       ctx.lineWidth = 3;
@@ -1555,7 +1594,8 @@
       const highlightCorrect = phase === 'collapse';
 
       // 1. Draw the 4 giant 3D tiles (falling ones draw behind surviving ones!)
-      const zoneOrder = Config.ZONES.slice().sort((a, b) => tileState[b].dropY - tileState[a].dropY);
+      const activeZones = gameMode === 'poll' ? ['A', 'B'] : Config.ZONES;
+      const zoneOrder = activeZones.slice().sort((a, b) => tileState[b].dropY - tileState[a].dropY);
       for (const z of zoneOrder) {
         draw3DTile(
           layout.tiles[z],
@@ -1779,6 +1819,7 @@
       stop,
       upsertPlayer,
       removePlayer,
+      setPlayerTeam,
       addAIPlayers,
       clearAIPlayers,
       setPlayerTarget,

@@ -1,5 +1,9 @@
 {
   "rules": {
+    "decks": {
+      ".read": "auth != null",
+      ".write": "auth != null"
+    },
     "rooms": {
       ".read": "auth != null",
       "$roomId": {

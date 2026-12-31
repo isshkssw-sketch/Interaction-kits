@@ -363,8 +363,9 @@
     const D = String(item.D || '').trim();
     const answer = normalizeAnswer(item.answer);
     const explain = String(item.explain || '').trim();
-    if (!q || !A || !B || !C || !D || !answer) return null;
-    return explain ? { q, A, B, C, D, answer, explain } : { q, A, B, C, D, answer };
+    if (!q || !A || !B) return null;
+    const finalAns = answer || 'A';
+    return explain ? { q, A, B, C, D, answer: finalAns, explain } : { q, A, B, C, D, answer: finalAns };
   }
 
   /**
