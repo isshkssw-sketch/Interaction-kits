@@ -53,7 +53,7 @@
       'stage-podium-overlay', 'podium-crown-badge', 'podium-winner-headline', 'podium-full-ranking',
       'btn-play-again', 'btn-podium-lobby',
       // Word Cloud
-      'wc-canvas', 'wc-room-pin', 'wc-count-pill', 'wc-prompt-input',
+      'wc-canvas', 'wc-room-pin', 'wc-qr-corner', 'wc-qr-canvas', 'wc-qr-corner-pin', 'wc-count-pill', 'wc-prompt-input',
       'btn-wc-back-lobby', 'btn-wc-qr-toggle', 'btn-wc-update-prompt',
       'btn-wc-demo', 'btn-wc-clear', 'btn-wc-export',
       // Stage QR Modal
@@ -185,9 +185,11 @@
     els['modal-qr-pin'].textContent = roomPin || '----';
     els['modal-qr-url'].textContent = joinUrl || '';
 
+    if (els['wc-qr-corner-pin']) els['wc-qr-corner-pin'].textContent = roomPin || '----';
     if (joinUrl) {
       QRCode.renderToCanvas(els['host-qr-canvas'], joinUrl);
       QRCode.renderToCanvas(els['modal-qr-canvas'], joinUrl);
+      if (els['wc-qr-canvas']) QRCode.renderToCanvas(els['wc-qr-canvas'], joinUrl);
     }
 
     const isOnline = Network.getMode() === 'firebase';
@@ -392,6 +394,13 @@
       AudioSFX.playClick();
       els['modal-stage-qr'].classList.remove('hidden');
     });
+
+    if (els['wc-qr-corner']) {
+      els['wc-qr-corner'].addEventListener('click', () => {
+        AudioSFX.playClick();
+        els['modal-stage-qr'].classList.remove('hidden');
+      });
+    }
 
     els['btn-wc-back-lobby'].addEventListener('click', () => {
       AudioSFX.playClick();
