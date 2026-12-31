@@ -1,0 +1,32 @@
+{
+  "rules": {
+    "rooms": {
+      ".read": "auth != null",
+      "$roomId": {
+        "meta": {
+          ".read": true,
+          ".write": "auth != null"
+        },
+        "state": {
+          ".read": true,
+          ".write": "auth != null"
+        },
+        "players": {
+          ".read": "auth != null",
+          "$playerId": {
+            ".read": true,
+            ".write": "auth != null || (root.child('rooms').child($roomId).child('meta').exists() && (!data.exists() || newData.exists()))",
+            ".validate": "!newData.exists() || (newData.hasChildren(['name', 'avatar']) && newData.child('name').isString() && newData.child('name').val().length <= 14 && newData.child('avatar').isString() && newData.child('avatar').val().length <= 12)"
+          }
+        },
+        "words": {
+          ".read": "auth != null",
+          "$wordId": {
+            ".write": "auth != null || (root.child('rooms').child($roomId).child('meta').exists() && !data.exists() && newData.exists())",
+            ".validate": "!newData.exists() || (newData.hasChildren(['text']) && newData.child('text').isString() && newData.child('text').val().length >= 1 && newData.child('text').val().length <= 20)"
+          }
+        }
+      }
+    }
+  }
+}
